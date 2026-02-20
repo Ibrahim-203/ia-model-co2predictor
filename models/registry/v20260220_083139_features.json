@@ -1,0 +1,21 @@
+{
+  "features_columns": [
+    "total_size_mb",
+    "total_time_ms",
+    "total_duration_sec",
+    "avg_data_intensity",
+    "total_requests",
+    "unique_domains",
+    "day_of_week",
+    "is_weekend",
+    "co2_lag_1",
+    "co2_lag_2",
+    "co2_lag_7",
+    "co2_ma_3",
+    "co2_ma_7",
+    "co2_trend",
+    "intensity_vs_avg"
+  ],
+  "n_features": 15,
+  "created_from": "smart_retrain_complete_fixed"
+}

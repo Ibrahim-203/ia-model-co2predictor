@@ -1,0 +1,64 @@
+{
+  "version": "v20260220_083139",
+  "timestamp": "2026-02-20T08:31:39.118461",
+  "best_model": "Lasso (L1)",
+  "metrics": {
+    "mae": 0.07996928177320861,
+    "r2": 0.9998620832909839,
+    "baseline_mae": 6.657088494152
+  },
+  "data_info": {
+    "total_sessions": 2369,
+    "total_days_initial": 39,
+    "total_days_with_features": 32,
+    "train_days": 25,
+    "test_days": 7
+  },
+  "features": [
+    "total_size_mb",
+    "total_time_ms",
+    "total_duration_sec",
+    "avg_data_intensity",
+    "total_requests",
+    "unique_domains",
+    "day_of_week",
+    "is_weekend",
+    "co2_lag_1",
+    "co2_lag_2",
+    "co2_lag_7",
+    "co2_ma_3",
+    "co2_ma_7",
+    "co2_trend",
+    "intensity_vs_avg"
+  ],
+  "all_results": {
+    "R\u00e9gression Lin\u00e9aire": {
+      "mae": 0.10231046321441957,
+      "r2": 0.9997781705269587
+    },
+    "Ridge (L2)": {
+      "mae": 1.3253156576962044,
+      "r2": 0.9496844834649447
+    },
+    "Lasso (L1)": {
+      "mae": 0.07996928177320861,
+      "r2": 0.9998620832909839
+    },
+    "Arbre de D\u00e9cision": {
+      "mae": 0.9122096017142861,
+      "r2": 0.978871228832513
+    },
+    "Random Forest": {
+      "mae": 1.1443347304962852,
+      "r2": 0.9448230672280991
+    },
+    "Gradient Boosting": {
+      "mae": 1.0326145107144231,
+      "r2": 0.9620892424895354
+    },
+    "XGBoost": {
+      "mae": 0.4967817631744133,
+      "r2": 0.9887744792562015
+    }
+  }
+}

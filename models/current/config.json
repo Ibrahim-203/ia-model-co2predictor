@@ -1,0 +1,31 @@
+{
+  "current_model": {
+    "name": "Lasso (L1)",
+    "mae": 0.07996928177320861,
+    "r2": 0.9998620832909839,
+    "update_date": "2026-02-20T08:31:39.133252"
+  },
+  "files": {
+    "model": "models/current/model.pkl",
+    "scaler": "models/current/scaler.pkl",
+    "features": "models/current/features.json"
+  },
+  "features": [
+    "total_size_mb",
+    "total_time_ms",
+    "total_duration_sec",
+    "avg_data_intensity",
+    "total_requests",
+    "unique_domains",
+    "day_of_week",
+    "is_weekend",
+    "co2_lag_1",
+    "co2_lag_2",
+    "co2_lag_7",
+    "co2_ma_3",
+    "co2_ma_7",
+    "co2_trend",
+    "intensity_vs_avg"
+  ],
+  "baseline_mae": 6.657088494152
+}
