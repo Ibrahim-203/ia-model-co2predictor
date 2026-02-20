@@ -3,7 +3,7 @@
     "name": "Lasso (L1)",
     "mae": 0.07996928177320861,
     "r2": 0.9998620832909839,
-    "update_date": "2026-02-20T08:31:39.133252"
+    "update_date": "2026-02-20T11:09:41.851549"
   },
   "files": {
     "model": "models/current/model.pkl",

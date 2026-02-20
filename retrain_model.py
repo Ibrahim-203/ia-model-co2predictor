@@ -18,6 +18,98 @@ from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
 from sklearn.tree import DecisionTreeRegressor
 from xgboost import XGBRegressor
 
+# ============================================================================
+# FONCTIONS DE GESTION DU REGISTRE
+# ============================================================================
+
+def load_registry(registry_file='models/model_registry.json'):
+    """
+    Charge le registre des versions
+    """
+    if os.path.exists(registry_file):
+        with open(registry_file, 'r') as f:
+            return json.load(f)
+    else:
+        return {
+            'versions': [],
+            'created_at': datetime.now().isoformat(),
+            'last_updated': datetime.now().isoformat(),
+            'total_versions': 0
+        }
+
+def save_registry(registry, registry_file='models/model_registry.json'):
+    """
+    Sauvegarde le registre
+    """
+    registry['last_updated'] = datetime.now().isoformat()
+    registry['total_versions'] = len(registry['versions'])
+    
+    with open(registry_file, 'w') as f:
+        json.dump(registry, f, indent=2)
+    
+    print(f"   ✅ Registre mis à jour: {registry_file}")
+
+def is_duplicate_training(registry, current_metrics, threshold=0.001):
+    """
+    Vérifie si cet entraînement est un doublon du précédent
+    """
+    if len(registry['versions']) == 0:
+        return False
+    
+    last_version = registry['versions'][-1]
+    
+    # Comparer avec la dernière version
+    last_mae = last_version.get('mae')
+    current_mae = current_metrics.get('mae')
+    
+    if last_mae is None or current_mae is None:
+        return False
+    
+    # Si les performances sont identiques à 0.1% près
+    if abs(last_mae - current_mae) < threshold:
+        print(f"   ⚠️  Performances identiques à la version précédente")
+        print(f"      Précédent: MAE={last_mae:.4f} g")
+        print(f"      Actuel:    MAE={current_mae:.4f} g")
+        return True
+    
+    return False
+
+def get_registry_stats(registry):
+    """
+    Calcule des statistiques sur l'historique
+    """
+    if len(registry['versions']) == 0:
+        return None
+    
+    versions = registry['versions']
+    
+    # Meilleur modèle de tous les temps
+    best = min(versions, key=lambda x: x.get('mae', float('inf')))
+    
+    # Évolution
+    first_mae = versions[0].get('mae', 0)
+    last_mae = versions[-1].get('mae', 0)
+    improvement = (first_mae - last_mae) / first_mae * 100 if first_mae > 0 else 0
+    
+    # Modèle le plus fréquent
+    from collections import Counter
+    model_counts = Counter([v.get('model') for v in versions])
+    most_common = model_counts.most_common(1)[0] if model_counts else ('N/A', 0)
+    
+    return {
+        'total_versions': len(versions),
+        'best_model': {
+            'version': best.get('version'),
+            'model': best.get('model'),
+            'mae': best.get('mae'),
+            'date': best.get('date')
+        },
+        'improvement_since_first': f"{improvement:.1f}%",
+        'most_frequent_model': f"{most_common[0]} ({most_common[1]} fois)",
+        'first_training': versions[0].get('date'),
+        'last_training': versions[-1].get('date')
+    }
+
 print("=" * 70)
 print("🔄 SYSTÈME FLUIDE - AVEC TES FEATURES ORIGINALES")
 print("=" * 70)
@@ -285,50 +377,205 @@ else:
     best_model = None
 
 # ============================================================================
-# 10. SAUVEGARDE COMPLÈTE
+# SECTION 9.5 : PRÉPARATION DES INFORMATIONS (AVANT TOUTE SAUVEGARDE)
 # ============================================================================
 
-print("\n10. 💾 SAUVEGARDE DES FICHIERS")
+print("\n9.5 📋 PRÉPARATION DES INFORMATIONS")
 
-# Créer les dossiers
+# Version ID (provisoire)
+temp_version_id = datetime.now().strftime('v%Y%m%d_%H%M%S')
+
+# Préparer les métriques pour cette version
+current_metrics = {
+    'version': temp_version_id,
+    'model': best_model_name,
+    'mae': float(best_model_info['mae']) if best_model else None,
+    'r2': float(best_model_info['r2']) if best_model else None,
+    'date': datetime.now().strftime('%Y-%m-%d'),
+    'timestamp': datetime.now().isoformat(),
+    'data_days': len(daily_features),
+    'data_info': {
+        'total_sessions': len(df_raw),
+        'total_days_initial': len(daily_df),
+        'total_days_with_features': len(daily_features),
+        'train_days': len(X_train),
+        'test_days': len(X_test)
+    }
+}
+
+print(f"   📊 Version proposée: {temp_version_id}")
+print(f"   📈 Modèle: {best_model_name}")
+print(f"   📉 MAE: {current_metrics['mae']:.4f} g")
+
+# ============================================================================
+# SECTION 9.6 : VÉRIFICATION DU REGISTRE (DÉCISION)
+# ============================================================================
+
+print("\n9.6 🔍 VÉRIFICATION DU REGISTRE")
+
+# Charger le registre existant
+registry_file = 'models/model_registry.json'
+if os.path.exists(registry_file):
+    with open(registry_file, 'r') as f:
+        registry = json.load(f)
+    print(f"   📂 Registre existant chargé ({len(registry['versions'])} versions)")
+else:
+    registry = {
+        'versions': [],
+        'created_at': datetime.now().isoformat(),
+        'last_updated': datetime.now().isoformat()
+    }
+    print(f"   🆕 Création d'un nouveau registre")
+
+# Fonction de détection des doublons
+def is_duplicate_training(registry, current_metrics, threshold=0.001):
+    """Vérifie si cet entraînement est un doublon du précédent"""
+    if len(registry['versions']) == 0:
+        return False
+    
+    last_version = registry['versions'][-1]
+    
+    # Comparer avec la dernière version
+    last_mae = last_version.get('mae')
+    current_mae = current_metrics.get('mae')
+    
+    if last_mae is None or current_mae is None:
+        return False
+    
+    # Si les performances sont identiques à 0.1% près
+    if abs(last_mae - current_mae) < threshold:
+        print(f"\n   ⚠️  PERFORMANCES IDENTIQUES À LA VERSION PRÉCÉDENTE")
+        print(f"      Précédent ({last_version['version']}): MAE={last_mae:.4f} g")
+        print(f"      Actuel:                        MAE={current_mae:.4f} g")
+        return True
+    
+    # Vérifier aussi si les données sont les mêmes (nombre de jours)
+    last_days = last_version.get('data_days', 0)
+    current_days = current_metrics.get('data_days', 0)
+    
+    if last_days == current_days and abs(last_mae - current_mae) < 0.01:
+        print(f"\n   ⚠️  DONNÉES SIMILAIRES À LA VERSION PRÉCÉDENTE")
+        print(f"      Même nombre de jours ({current_days}) et performances proches")
+        return True
+    
+    return False
+
+# Vérifier si c'est un doublon
+is_duplicate = is_duplicate_training(registry, current_metrics)
+
+if is_duplicate:
+    print("\n   ❗ UN DOUBLON POTENTIEL A ÉTÉ DÉTECTÉ")
+    print("   " + "-" * 50)
+    print("   Que voulez-vous faire ?")
+    print("   1. [recommandé] Annuler la sauvegarde (pas de nouveau modèle)")
+    print("   2. Forcer la sauvegarde (créer une nouvelle version)")
+    print("   3. Remplacer la dernière version (écraser)")
+    print("   " + "-" * 50)
+    
+    choice = input("   Votre choix (1/2/3) [défaut=1]: ").strip()
+    
+    if choice == '2':
+        print("   ✅ Sauvegarde forcée - création d'une nouvelle version")
+        save_action = 'new'
+    elif choice == '3':
+        print("   ⚠️  Remplacement de la dernière version")
+        save_action = 'replace'
+    else:
+        print("   ❌ Sauvegarde annulée - aucun fichier créé")
+        print("\n" + "=" * 70)
+        print("🏁 ENTRAÎNEMENT TERMINÉ - AUCUNE SAUVEGARDE EFFECTUÉE")
+        print("=" * 70)
+        exit(0)
+else:
+    save_action = 'new'
+    print(f"   ✅ Nouvelle version détectée - sauvegarde autorisée")
+
+# ============================================================================
+# SECTION 10 : SAUVEGARDE COMPLÈTE (MAINTENANT QU'ON EST SÛR)
+# ============================================================================
+
+print("\n" + "=" * 70)
+print("10. 💾 SAUVEGARDE DES FICHIERS")
+print("=" * 70)
+
+# Déterminer l'ID de version final
+if save_action == 'replace' and len(registry['versions']) > 0:
+    # Remplacer la dernière version
+    version_id = registry['versions'][-1]['version']
+    print(f"\n   📌 Remplacement de la version: {version_id}")
+else:
+    # Nouvelle version
+    version_id = temp_version_id
+    print(f"\n   🆕 Nouvelle version: {version_id}")
+
+# Créer les dossiers si nécessaire
 os.makedirs('models/registry', exist_ok=True)
 os.makedirs('models/current', exist_ok=True)
 
-# Version ID
-version_id = datetime.now().strftime('v%Y%m%d_%H%M%S')
-
 # 10.1 Sauvegarder le MODÈLE (si existe)
+print("\n   10.1 📦 Sauvegarde du modèle")
 if best_model is not None:
     model_filename = f"models/registry/{version_id}_{best_model_name.replace(' ', '_')}.pkl"
+    
+    # Si on remplace, supprimer l'ancien fichier
+    if save_action == 'replace':
+        old_pattern = f"models/registry/{version_id}_*.pkl"
+        import glob
+        for old_file in glob.glob(old_pattern):
+            if 'scaler' not in old_file:
+                os.remove(old_file)
+                print(f"       🗑️  Ancien modèle supprimé: {os.path.basename(old_file)}")
+    
     joblib.dump(best_model, model_filename)
-    print(f"   ✅ Modèle: {model_filename}")
-
-    # Copier vers current
+    print(f"       ✅ Modèle: {model_filename}")
+    
+    # Copier vers current (toujours fait)
     shutil.copy(model_filename, 'models/current/model.pkl')
+    print(f"       ✅ Current mis à jour: models/current/model.pkl")
 else:
-    print(f"   ⚠️  Pas de modèle sauvegardé (utilisation de la baseline)")
+    print(f"       ⚠️  Pas de modèle à sauvegarder")
 
 # 10.2 Sauvegarder le SCALER
+print("\n   10.2 ⚖️ Sauvegarde du scaler")
 scaler_filename = f"models/registry/{version_id}_scaler.pkl"
+
+if save_action == 'replace':
+    old_scaler = f"models/registry/{version_id}_scaler.pkl"
+    if os.path.exists(old_scaler):
+        os.remove(old_scaler)
+        print(f"       🗑️  Ancien scaler supprimé")
+
 joblib.dump(scaler, scaler_filename)
 shutil.copy(scaler_filename, 'models/current/scaler.pkl')
-print(f"   ✅ Scaler: models/current/scaler.pkl")
+print(f"       ✅ Scaler: {scaler_filename}")
+print(f"       ✅ Current mis à jour: models/current/scaler.pkl")
 
 # 10.3 Sauvegarder les FEATURES
+print("\n   10.3 📊 Sauvegarde des features")
 features_info = {
     'features_columns': feature_cols,
     'n_features': len(feature_cols),
-    'created_from': 'smart_retrain_complete_fixed'
+    'created_from': 'smart_retrain_complete_fixed',
+    'version': version_id
 }
 
 features_filename = f"models/registry/{version_id}_features.json"
+
+if save_action == 'replace':
+    old_features = f"models/registry/{version_id}_features.json"
+    if os.path.exists(old_features):
+        os.remove(old_features)
+        print(f"       🗑️  Ancien fichier features supprimé")
+
 with open(features_filename, 'w') as f:
     json.dump(features_info, f, indent=2)
 
 shutil.copy(features_filename, 'models/current/features.json')
-print(f"   ✅ Features: models/current/features.json")
+print(f"       ✅ Features: {features_filename}")
+print(f"       ✅ Current mis à jour: models/current/features.json")
 
 # 10.4 Sauvegarder les MÉTADONNÉES
+print("\n   10.4 📋 Sauvegarde des métadonnées")
 metadata = {
     'version': version_id,
     'timestamp': datetime.now().isoformat(),
@@ -353,24 +600,35 @@ metadata = {
 }
 
 metadata_filename = f"models/registry/{version_id}_metrics.json"
+
+if save_action == 'replace':
+    old_metrics = f"models/registry/{version_id}_metrics.json"
+    if os.path.exists(old_metrics):
+        os.remove(old_metrics)
+        print(f"       🗑️  Anciennes métadonnées supprimées")
+
 with open(metadata_filename, 'w') as f:
     json.dump(metadata, f, indent=2)
 
 shutil.copy(metadata_filename, 'models/current/metadata.json')
-print(f"   ✅ Métadonnées: models/current/metadata.json")
+print(f"       ✅ Métadonnées: {metadata_filename}")
+print(f"       ✅ Current mis à jour: models/current/metadata.json")
 
 # 10.5 Configuration pour l'API
+print("\n   10.5 🔧 Configuration API")
 api_config = {
     'current_model': {
         'name': best_model_name if best_model else 'BASELINE',
         'mae': float(best_model_info['mae']) if best_model else float(baseline_mae),
         'r2': float(best_model_info['r2']) if best_model else 0,
-        'update_date': datetime.now().isoformat()
+        'update_date': datetime.now().isoformat(),
+        'version': version_id
     },
     'files': {
         'model': 'models/current/model.pkl' if best_model else None,
         'scaler': 'models/current/scaler.pkl',
-        'features': 'models/current/features.json'
+        'features': 'models/current/features.json',
+        'metadata': 'models/current/metadata.json'
     },
     'features': feature_cols,
     'baseline_mae': float(baseline_mae)
@@ -378,8 +636,58 @@ api_config = {
 
 with open('models/current/config.json', 'w') as f:
     json.dump(api_config, f, indent=2)
-print(f"   ✅ Config API: models/current/config.json")
+print(f"       ✅ Config API: models/current/config.json")
 
+# ============================================================================
+# SECTION 10.6 : MISE À JOUR DU REGISTRE GLOBAL
+# ============================================================================
+
+print("\n   10.6 📚 Mise à jour du registre global")
+
+# Mettre à jour les métriques avec les vrais chemins
+current_metrics['version'] = version_id
+current_metrics['files'] = {
+    'model': model_filename if best_model else None,
+    'scaler': scaler_filename,
+    'features': features_filename,
+    'metrics': metadata_filename
+}
+
+if save_action == 'replace':
+    # Remplacer la dernière version
+    registry['versions'][-1] = current_metrics
+    print(f"       ✅ Version {version_id} remplacée dans le registre")
+elif save_action == 'new':
+    # Ajouter la nouvelle version
+    registry['versions'].append(current_metrics)
+    print(f"       ✅ Version {version_id} ajoutée au registre")
+
+# Mettre à jour les métadonnées du registre
+registry['last_updated'] = datetime.now().isoformat()
+registry['total_versions'] = len(registry['versions'])
+
+# Sauvegarder le registre
+with open(registry_file, 'w') as f:
+    json.dump(registry, f, indent=2)
+
+print(f"       ✅ Registre sauvegardé: {registry_file}")
+
+# Afficher des statistiques
+if len(registry['versions']) > 1:
+    prev_mae = registry['versions'][-2]['mae']
+    curr_mae = current_metrics['mae']
+    if prev_mae and curr_mae:
+        improvement = (prev_mae - curr_mae) / prev_mae * 100
+        if improvement > 0:
+            print(f"\n       📈 Progression: +{improvement:.1f}% depuis dernière version")
+        elif improvement < 0:
+            print(f"\n       📉 Régression: {improvement:.1f}% depuis dernière version")
+        else:
+            print(f"\n       📊 Performances stables")
+
+print("\n   " + "=" * 50)
+print("   ✅ SECTION 10 TERMINÉE AVEC SUCCÈS")
+print("   " + "=" * 50)
 # ============================================================================
 # 11. VISUALISATION
 # ============================================================================
@@ -455,10 +763,24 @@ print(f"""
    • Features: models/current/features.json
    • Config: models/current/config.json
    • Graphique: models/current/analysis.png
-
-🚀 PROCHAINES ÉTAPES:
-1. Vérifie le graphique analysis.png
-2. Si R² négatif partout, vérifie tes données
-3. Utilise l'API avec ces fichiers
 """)
+
+# Ajouter les stats du registre
+stats = get_registry_stats(registry)
+if stats:
+    print(f"""
+📊 STATISTIQUES HISTORIQUES:
+   • Versions totales: {stats['total_versions']}
+   • Premier entraînement: {stats['first_training']}
+   • Dernier entraînement: {stats['last_training']}
+   • Progression globale: {stats['improvement_since_first']}
+   • Modèle le plus fréquent: {stats['most_frequent_model']}
+
+🏆 MEILLEUR MODÈLE HISTORIQUE:
+   • Version: {stats['best_model']['version']}
+   • Modèle: {stats['best_model']['model']}
+   • MAE: {stats['best_model']['mae']:.4f} g
+   • Date: {stats['best_model']['date']}
+""")
+
 print("=" * 70)
