@@ -1,0 +1,15 @@
+{
+  "versions": [
+    {
+      "version": "v20260220_083139",
+      "model": "Lasso (L1)",
+      "mae": 0.07996928177320861,
+      "r2": 0.9998620832909839,
+      "date": "2026-02-20",
+      "file": "models/registry\\v20260220_083139_metrics.json"
+    }
+  ],
+  "created_at": "2026-02-20T10:20:22.261242",
+  "last_updated": "2026-02-20T10:20:22.261278",
+  "total_versions": 1
+}
