@@ -1,36 +1,123 @@
 """
 Module pour charger le modèle et faire des prédictions
+Version améliorée avec support du nouveau système fluide
 """
 import joblib
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
+import json
+import os
 
 class CO2Predictor:
     """Classe pour prédire les émissions CO2 et générer des recommandations"""
     
-    def __init__(self, model_path='models/meilleur_modele_xgboost.pkl',
-                 scaler_path='models/scaler.pkl',
-                 features_path='models/features_info.pkl'):
+    def __init__(self, 
+                 model_path='models/current/model.pkl',  # NOUVEAU chemin par défaut
+                 scaler_path='models/current/scaler.pkl',
+                 config_path='models/current/config.json',
+                 fallback_to_old=True):  # NOUVEAU : fallback vers ancien
         
         self.model = None
         self.scaler = None
         self.feature_columns = None
-        self.load_model(model_path, scaler_path, features_path)
+        self.model_info = {}
+        
+        # Essayer de charger le nouveau système d'abord
+        if not self._load_new_system(model_path, scaler_path, config_path) and fallback_to_old:
+            print("⚠️  Nouveau système non trouvé, tentative avec ancien...")
+            self._load_old_system()
     
-    def load_model(self, model_path, scaler_path, features_path):
+    # ============================================================================
+    # NOUVELLES MÉTHODES (pour le système fluide)
+    # ============================================================================
+    
+    def _load_new_system(self, model_path, scaler_path, config_path):
         """
-        Charge le modèle et les préprocesseurs
+        Charge le nouveau système (Lasso, etc.) depuis models/current/
         """
         try:
+            # 1. Vérifier que les fichiers existent
+            if not os.path.exists(model_path):
+                print(f"   ❌ Fichier modèle introuvable: {model_path}")
+                return False
+            
+            if not os.path.exists(scaler_path):
+                print(f"   ❌ Fichier scaler introuvable: {scaler_path}")
+                return False
+            
+            # 2. Charger le modèle
             self.model = joblib.load(model_path)
+            print(f"   ✅ Modèle chargé: {model_path}")
+            
+            # 3. Charger le scaler
             self.scaler = joblib.load(scaler_path)
-            features_info = joblib.load(features_path)
-            self.feature_columns = features_info['features_columns']
-            print(f"✅ Modèle chargé avec {len(self.feature_columns)} features")
+            print(f"   ✅ Scaler chargé")
+            
+            # 4. Charger la configuration (si existe)
+            if os.path.exists(config_path):
+                with open(config_path, 'r') as f:
+                    config = json.load(f)
+                self.model_info = config.get('current_model', {})
+                self.feature_columns = config.get('features', [])
+                print(f"   ✅ Configuration chargée: {self.model_info.get('name', 'Inconnu')}")
+            else:
+                # Fallback: essayer de charger features.json
+                features_path = config_path.replace('config.json', 'features.json')
+                if os.path.exists(features_path):
+                    with open(features_path, 'r') as f:
+                        features_data = json.load(f)
+                    self.feature_columns = features_data.get('features_columns', [])
+                    print(f"   ✅ Features chargées depuis features.json")
+            
+            print(f"   📊 {len(self.feature_columns)} features disponibles")
+            return True
+            
         except Exception as e:
-            print(f"❌ Erreur lors du chargement du modèle: {e}")
-            raise
+            print(f"   ❌ Erreur chargement nouveau système: {e}")
+            return False
+    
+    def _load_old_system(self):
+        """
+        Charge l'ancien système (XGBoost) - TON CODE ORIGINAL
+        """
+        try:
+            # Chemins possibles pour l'ancien modèle
+            old_paths = [
+                ('models/meilleur_modele_xgboost.pkl', 'models/scaler.pkl', 'models/features_info.pkl'),
+                ('old_models/meilleur_modele_xgboost.pkl', 'old_models/scaler.pkl', 'old_models/features_info.pkl'),
+                ('../models/meilleur_modele_xgboost.pkl', '../models/scaler.pkl', '../models/features_info.pkl')
+            ]
+            
+            for model_path, scaler_path, features_path in old_paths:
+                if os.path.exists(model_path) and os.path.exists(scaler_path) and os.path.exists(features_path):
+                    print(f"   📂 Ancien modèle trouvé: {model_path}")
+                    
+                    # TON CODE ORIGINAL DE CHARGEMENT
+                    self.model = joblib.load(model_path)
+                    self.scaler = joblib.load(scaler_path)
+                    features_info = joblib.load(features_path)
+                    self.feature_columns = features_info['features_columns']
+                    
+                    self.model_info = {
+                        'name': 'XGBoost (ancien)',
+                        'mae': 0.134,
+                        'r2': 0.871
+                    }
+                    
+                    print(f"   ✅ Ancien modèle chargé avec {len(self.feature_columns)} features")
+                    return True
+            
+            print("   ❌ Aucun ancien modèle trouvé")
+            return False
+            
+        except Exception as e:
+            print(f"   ❌ Erreur chargement ancien modèle: {e}")
+            return False
+    
+    # ============================================================================
+    # MÉTHODE PREDICT (MODIFIÉE POUR SUPPORTER LES DEUX SYSTÈMES)
+    # ============================================================================
     
     def predict(self, X_features):
         """
@@ -42,6 +129,10 @@ class CO2Predictor:
         Returns:
             float: Prédiction de CO2 en grammes
         """
+        if self.model is None:
+            raise ValueError("❌ Aucun modèle chargé!")
+        
+        # TON CODE ORIGINAL, juste adapté
         # S'assurer que toutes les colonnes nécessaires sont présentes
         for col in self.feature_columns:
             if col not in X_features.columns:
@@ -59,18 +150,13 @@ class CO2Predictor:
         # Éviter les valeurs négatives
         return max(prediction, 0.000001)
     
+    # ============================================================================
+    # TES MÉTHODES ORIGINALES (INCHANGÉES)
+    # ============================================================================
+    
     def generate_recommendations(self, prediction, current_day_data, history_co2, threshold_percent=30):
         """
-        Génère des recommandations personnalisées
-        
-        Args:
-            prediction: CO2 prédit pour demain (g)
-            current_day_data: Données du jour actuel (dict)
-            history_co2: Liste des CO2 des jours précédents
-            threshold_percent: Seuil pour les alertes (%)
-            
-        Returns:
-            list: Liste de recommandations
+        Génère des recommandations personnalisées - TON CODE ORIGINAL
         """
         recommendations = []
         
@@ -158,10 +244,7 @@ class CO2Predictor:
     
     def get_prediction_report(self, prediction, recommendations, current_day_data, history_co2):
         """
-        Génère un rapport complet de prédiction
-        
-        Returns:
-            dict: Rapport structuré
+        Génère un rapport complet de prédiction - TON CODE ORIGINAL
         """
         # Calculer les statistiques
         if len(history_co2) > 0:
@@ -194,8 +277,19 @@ class CO2Predictor:
             'summary': {
                 'category': 'low' if prediction < 1.0 else 'medium' if prediction < 2.0 else 'high',
                 'trend': 'increasing' if prediction > avg_history else 'decreasing',
-                'confidence': 'medium'  # Pourrait être calculé à partir de l'incertitude du modèle
+                'confidence': 'medium',
+                'model_type': self.model_info.get('name', 'unknown')
             }
         }
         
         return report
+    
+    def get_info(self):
+        """NOUVELLE MÉTHODE: retourne les infos sur le modèle actuel"""
+        return {
+            'model_type': self.model_info.get('name', 'Inconnu'),
+            'mae': self.model_info.get('mae', 'N/A'),
+            'r2': self.model_info.get('r2', 'N/A'),
+            'features_count': len(self.feature_columns) if self.feature_columns else 0,
+            'is_new_system': self.model_info.get('name') != 'XGBoost (ancien)'
+        }
