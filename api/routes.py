@@ -1,5 +1,6 @@
 """
 Routes API pour l'application Flask
+Version améliorée avec support du nouveau système
 """
 from flask import Flask, request, jsonify
 from .data_processor import DataProcessor
@@ -59,11 +60,51 @@ def create_routes(app, predictor):
     @app.route('/api/health', methods=['GET'])
     def health_check():
         """Endpoint de santé de l'API"""
+        # Récupérer les infos du modèle
+        model_info = predictor.get_info() if hasattr(predictor, 'get_info') else {'model_type': 'unknown'}
+        
         return jsonify({
             'status': 'healthy',
             'service': 'CO2 Prediction API',
-            'version': '1.0.0'
+            'version': '1.0.0',
+            'model': model_info.get('model_type', 'unknown'),
+            'features_count': model_info.get('features_count', 0)
         })
+    
+    # ============================================================================
+    # NOUVELLE ROUTE : Informations sur le modèle
+    # ============================================================================
+    
+    @app.route('/api/model-info', methods=['GET'])
+    def model_info():
+        """
+        Retourne les informations sur le modèle actuellement utilisé
+        """
+        try:
+            if hasattr(predictor, 'get_info'):
+                info = predictor.get_info()
+            else:
+                # Fallback pour l'ancien système
+                info = {
+                    'model_type': 'XGBoost (ancien)',
+                    'features_count': len(predictor.feature_columns) if hasattr(predictor, 'feature_columns') else 0,
+                    'note': 'Modèle original'
+                }
+            
+            return jsonify({
+                'success': True,
+                'data': info
+            }), 200
+            
+        except Exception as e:
+            return jsonify({
+                'success': False,
+                'error': str(e)
+            }), 500
+    
+    # ============================================================================
+    # ROUTE PRINCIPALE DE PRÉDICTION (AMÉLIORÉE)
+    # ============================================================================
     
     @app.route('/api/predict', methods=['POST'])
     def predict():
@@ -94,12 +135,13 @@ def create_routes(app, predictor):
             except ValueError as e:
                 return jsonify({
                     'error': str(e),
-                    'code': 'INSUFFICIENT_DATA'
+                    'code': 'INSUFFICIENT_DATA',
+                    'required_days': 8,
+                    'available_days': len(data['navigation_data'])
                 }), 400
             
             # Faire la prédiction
             prediction = predictor.predict(X_pred)
-            
             
             # Générer les recommandations
             recommendations = predictor.generate_recommendations(
@@ -113,14 +155,30 @@ def create_routes(app, predictor):
             
             # Ajouter les statistiques
             report['statistics'] = stats
+            
+            # ===============================================
+            # AJOUT : Informations sur le modèle utilisé
+            # ===============================================
+            if hasattr(predictor, 'get_info'):
+                report['model_info'] = predictor.get_info()
+            else:
+                report['model_info'] = {
+                    'model_type': 'XGBoost (ancien)',
+                    'note': 'Modèle original'
+                }
 
             # ===============================================
-            # CONVERSION CRITIQUE ICI !
+            # CONVERSION CRITIQUE
             # ===============================================
             report_serializable = convert_to_serializable(report)
+            
             return jsonify({
                 'success': True,
-                'data': report_serializable
+                'data': report_serializable,
+                'metadata': {
+                    'prediction_time': datetime.now().isoformat(),
+                    'api_version': '1.1'
+                }
             }), 200
             
         except Exception as e:
@@ -128,9 +186,14 @@ def create_routes(app, predictor):
             app.logger.error(traceback.format_exc())
             
             return jsonify({
+                'success': False,
                 'error': 'Internal server error',
                 'message': str(e)
             }), 500
+    
+    # ============================================================================
+    # ROUTE BATCH PROCESS (INCHANGÉE)
+    # ============================================================================
     
     @app.route('/api/batch-process', methods=['POST'])
     def batch_process():
@@ -191,6 +254,10 @@ def create_routes(app, predictor):
             app.logger.error(f"Error in batch process: {str(e)}")
             return jsonify({'error': str(e)}), 500
     
+    # ============================================================================
+    # ROUTE SIMULATION (AMÉLIORÉE)
+    # ============================================================================
+    
     @app.route('/api/simulate-prediction', methods=['POST'])
     def simulate_prediction():
         """
@@ -198,7 +265,7 @@ def create_routes(app, predictor):
         Utile pour tester sans avoir de vraies données
         """
         try:
-            data = request.get_json()
+            data = request.get_json() or {}
             
             # Données par défaut pour la simulation
             default_data = {
@@ -227,11 +294,14 @@ def create_routes(app, predictor):
             X_sim = pd.DataFrame([input_data])
             
             # S'assurer d'avoir toutes les colonnes
-            for col in predictor.feature_columns:
-                if col not in X_sim.columns:
-                    X_sim[col] = 0
-            
-            X_ordered = X_sim[predictor.feature_columns]
+            if hasattr(predictor, 'feature_columns'):
+                for col in predictor.feature_columns:
+                    if col not in X_sim.columns:
+                        X_sim[col] = 0
+                
+                X_ordered = X_sim[predictor.feature_columns]
+            else:
+                X_ordered = X_sim
             
             # Faire la prédiction
             prediction = predictor.predict(X_ordered)
@@ -249,12 +319,16 @@ def create_routes(app, predictor):
                 prediction, current_day_sim, history_sim
             )
             
+            # Ajouter les infos du modèle
+            model_info = predictor.get_info() if hasattr(predictor, 'get_info') else {'model_type': 'unknown'}
+            
             return jsonify({
                 'success': True,
                 'data': {
                     'prediction': float(prediction),
                     'recommendations': recommendations,
-                    'input_used': input_data
+                    'input_used': input_data,
+                    'model_info': model_info
                 }
             }), 200
             
