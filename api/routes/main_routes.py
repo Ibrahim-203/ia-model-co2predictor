@@ -2,9 +2,9 @@
 Routes principales de l'API (predict, health, etc.)
 """
 from flask import Blueprint, request, jsonify, current_app
-from ..services.predictor import CO2Predictor
-from ..services.data_processor import DataProcessor
-from ..utils.converters import convert_to_serializable
+from api.services.predictor import CO2Predictor
+from api.services.data_processor import DataProcessor
+from api.utils.converters import convert_to_serializable
 from datetime import datetime  # ← IMPORT MANQUANT
 import traceback
 

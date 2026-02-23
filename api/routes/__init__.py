@@ -2,8 +2,8 @@
 Centralise tous les blueprints
 """
 from flask import Blueprint
-from .main_routes import main_bp
-from .model_routes import model_bp
+from api.routes.main_routes import main_bp
+from api.routes.model_routes import model_bp
 
 def register_blueprints(app, predictor):
     """Enregistre tous les blueprints dans l'application"""

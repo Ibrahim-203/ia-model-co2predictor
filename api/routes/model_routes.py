@@ -2,7 +2,7 @@
 Routes pour la gestion des modèles et de l'historique
 """
 from flask import Blueprint, request, jsonify
-from ..services.model_registry import ModelRegistryService
+from api.services.model_registry import ModelRegistryService
 import os
 
 # Créer un blueprint pour les routes de modèles
